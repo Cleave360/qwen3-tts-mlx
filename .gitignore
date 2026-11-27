@@ -14,7 +14,7 @@ outputs/
 test_outputs/
 
 # Voice files
-saved_voices/
+# saved_voices/ (tracked to preserve enrolled personas)
 voice_samples/
 reference_voices/
 

@@ -1,0 +1,8 @@
+{
+  "name": "Priyanka_HD",
+  "created": "2026-10-02T06:26:00",
+  "type": "studio_optimized",
+  "description": "Studio-optimized 7.9s reference slice with peak normalization and clean zero-crossing boundaries.",
+  "original_reference": "/Users/geofflundholm/Documents/Voice_to_text/qwen3-tts-mlx/saved_voices/Priyanka/audio.mp3",
+  "duration_seconds": 7.918208333333333
+}

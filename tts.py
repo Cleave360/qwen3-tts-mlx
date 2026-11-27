@@ -7,9 +7,19 @@ from pathlib import Path
 import librosa
 import mlx.core as mx
 import numpy as np
+import scipy.signal
 import soundfile as sf
 from huggingface_hub import scan_cache_dir
 from mlx_audio.tts.utils import load_model
+
+TONE_PRESETS = [
+    "Natural (Flat)",
+    "Studio Warmth",
+    "Crisp Clarity",
+    "Radio / Broadcast",
+    "Telephone",
+]
+
 
 VOICES = [
     "Ryan (dynamic, strong rhythm)",
@@ -39,10 +49,12 @@ LANGUAGES = [
     "German", "French", "Russian", "Portuguese", "Spanish", "Italian",
 ]
 
-OUTPUTS_DIR = Path("outputs")
-SAVED_VOICES_DIR = Path("saved_voices")
-OUTPUTS_DIR.mkdir(exist_ok=True)
-SAVED_VOICES_DIR.mkdir(exist_ok=True)
+BASE_DIR = Path(__file__).resolve().parent
+OUTPUTS_DIR = BASE_DIR / "outputs"
+SAVED_VOICES_DIR = BASE_DIR / "saved_voices"
+OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
+SAVED_VOICES_DIR.mkdir(parents=True, exist_ok=True)
+
 
 _models: dict = {}
 _model_lock = threading.Lock()
@@ -114,7 +126,65 @@ def validate_temperature(temperature: float) -> float:
     return float(temperature)
 
 
-def save_generation(audio: np.ndarray, voice: str, temp: float, instruct: str, is_clone: bool = False) -> dict:
+def apply_audio_dsp(
+    audio: np.ndarray,
+    sr: int = 24000,
+    speed: float = 1.0,
+    pitch: float = 0.0,
+    gain_db: float = 0.0,
+    tone: str = "Natural (Flat)",
+) -> np.ndarray:
+    """Apply time-stretch, pitch-shift, tone EQ, and gain control."""
+    if audio.size == 0:
+        return audio
+
+    # 1. Speed / Tempo (time stretch)
+    if speed is not None and abs(speed - 1.0) > 0.01 and 0.4 <= speed <= 2.5:
+        audio = librosa.effects.time_stretch(audio, rate=float(speed))
+
+    # 2. Pitch shifting
+    if pitch is not None and abs(pitch) > 0.05 and -12.0 <= pitch <= 12.0:
+        audio = librosa.effects.pitch_shift(audio, sr=sr, n_steps=float(pitch))
+
+    # 3. Tone equalization filters
+    if tone == "Studio Warmth":
+        b, a = scipy.signal.butter(2, 450 / (sr / 2), btype="low")
+        low = scipy.signal.lfilter(b, a, audio)
+        audio = audio + 0.25 * low
+    elif tone == "Crisp Clarity":
+        b, a = scipy.signal.butter(2, 2800 / (sr / 2), btype="high")
+        high = scipy.signal.lfilter(b, a, audio)
+        audio = audio + 0.35 * high
+    elif tone == "Radio / Broadcast":
+        sos = scipy.signal.butter(2, [80 / (sr / 2), 7500 / (sr / 2)], btype="bandpass", output="sos")
+        audio = scipy.signal.sosfilt(sos, audio)
+    elif tone == "Telephone":
+        sos = scipy.signal.butter(4, [300 / (sr / 2), 3400 / (sr / 2)], btype="bandpass", output="sos")
+        audio = scipy.signal.sosfilt(sos, audio)
+
+    # 4. Gain adjustment
+    if gain_db is not None and abs(gain_db) > 0.05:
+        audio = audio * (10.0 ** (gain_db / 20.0))
+
+    # 5. Soft peak limiter to prevent clipping
+    peak = np.max(np.abs(audio)) if audio.size > 0 else 0
+    if peak > 0.98:
+        audio = (audio / peak) * 0.98
+
+    return audio
+
+
+def save_generation(
+    audio: np.ndarray,
+    voice: str,
+    temp: float,
+    instruct: str,
+    is_clone: bool = False,
+    speed: float = 1.0,
+    pitch: float = 0.0,
+    gain_db: float = 0.0,
+    tone: str = "Natural (Flat)",
+) -> dict:
     """Save generated audio to outputs/ and return metadata."""
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     prefix = "clone" if is_clone else voice
@@ -131,6 +201,10 @@ def save_generation(audio: np.ndarray, voice: str, temp: float, instruct: str, i
         "instruct": instruct,
         "timestamp": timestamp,
         "is_clone": is_clone,
+        "speed": speed,
+        "pitch": pitch,
+        "gain_db": gain_db,
+        "tone": tone,
     }
 
 
@@ -140,8 +214,12 @@ def generate_preset_audio(
     instruct: str,
     temperature: float,
     model_name: str = "1.7B-CustomVoice",
+    speed: float = 1.0,
+    pitch: float = 0.0,
+    gain_db: float = 0.0,
+    tone: str = "Natural (Flat)",
 ) -> tuple[np.ndarray, dict]:
-    """Generate audio using a preset voice.
+    """Generate audio using a preset voice with DSP nuances.
 
     Returns (audio_array, metadata_dict).
     Raises ValueError for bad input, RuntimeError for generation failures.
@@ -171,7 +249,8 @@ def generate_preset_audio(
         raise RuntimeError("Generation failed - no audio produced")
 
     audio = np.array(results[0].audio)
-    metadata = save_generation(audio, voice_name, temp, instruct.strip())
+    audio = apply_audio_dsp(audio, sr=24000, speed=speed, pitch=pitch, gain_db=gain_db, tone=tone)
+    metadata = save_generation(audio, voice_name, temp, instruct.strip(), speed=speed, pitch=pitch, gain_db=gain_db, tone=tone)
     return audio, metadata
 
 
@@ -180,8 +259,12 @@ def generate_design_audio(
     instruct: str,
     language: str = "Auto",
     temperature: float = 0.9,
+    speed: float = 1.0,
+    pitch: float = 0.0,
+    gain_db: float = 0.0,
+    tone: str = "Natural (Flat)",
 ) -> tuple[np.ndarray, dict]:
-    """Generate audio using the VoiceDesign model.
+    """Generate audio using the VoiceDesign model with DSP nuances.
 
     Returns (audio_array, metadata_dict).
     Raises ValueError for bad input, RuntimeError for generation failures.
@@ -209,7 +292,8 @@ def generate_design_audio(
         raise RuntimeError("Generation failed - no audio produced")
 
     audio = np.array(results[0].audio)
-    metadata = save_generation(audio, "designed", temp, instruct.strip())
+    audio = apply_audio_dsp(audio, sr=24000, speed=speed, pitch=pitch, gain_db=gain_db, tone=tone)
+    metadata = save_generation(audio, "designed", temp, instruct.strip(), speed=speed, pitch=pitch, gain_db=gain_db, tone=tone)
     return audio, metadata
 
 
@@ -218,8 +302,12 @@ def generate_clone_audio(
     saved_voice: str,
     temperature: float = 1.0,
     model_name: str = "1.7B-Base",
+    speed: float = 1.0,
+    pitch: float = 0.0,
+    gain_db: float = 0.0,
+    tone: str = "Natural (Flat)",
 ) -> tuple[np.ndarray, dict]:
-    """Generate audio using voice cloning with a saved voice.
+    """Generate audio using voice cloning with a saved voice and DSP nuances.
 
     Returns (audio_array, metadata_dict).
     Raises ValueError for bad input, RuntimeError for generation failures.
@@ -260,5 +348,7 @@ def generate_clone_audio(
         raise RuntimeError("Generation failed - no audio produced")
 
     audio = np.array(results[0].audio)
-    metadata = save_generation(audio, saved_voice, temp, "", is_clone=True)
+    audio = apply_audio_dsp(audio, sr=24000, speed=speed, pitch=pitch, gain_db=gain_db, tone=tone)
+    metadata = save_generation(audio, saved_voice, temp, "", is_clone=True, speed=speed, pitch=pitch, gain_db=gain_db, tone=tone)
     return audio, metadata
+

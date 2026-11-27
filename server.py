@@ -32,6 +32,10 @@ class PresetRequest(BaseModel):
     instruct: str = ""
     temperature: float = Field(default=1.0, ge=0.0, le=2.0)
     model: str = list(PRESET_MODELS.keys())[0]
+    speed: float = Field(default=1.0, ge=0.4, le=2.5)
+    pitch: float = Field(default=0.0, ge=-12.0, le=12.0)
+    gain_db: float = Field(default=0.0, ge=-24.0, le=24.0)
+    tone: str = "Natural (Flat)"
 
 
 class DesignRequest(BaseModel):
@@ -39,13 +43,29 @@ class DesignRequest(BaseModel):
     instruct: str
     language: str = "Auto"
     temperature: float = Field(default=0.9, ge=0.0, le=2.0)
+    speed: float = Field(default=1.0, ge=0.4, le=2.5)
+    pitch: float = Field(default=0.0, ge=-12.0, le=12.0)
+    gain_db: float = Field(default=0.0, ge=-24.0, le=24.0)
+    tone: str = "Natural (Flat)"
+
+
+def get_default_clone_model() -> str:
+    for name, repo_id in CLONE_MODELS.items():
+        if is_model_downloaded(repo_id):
+            return name
+    return list(CLONE_MODELS.keys())[0]
 
 
 class CloneRequest(BaseModel):
     text: str
     voice: str
     temperature: float = Field(default=1.0, ge=0.0, le=2.0)
-    model: str = list(CLONE_MODELS.keys())[0]
+    model: str = Field(default_factory=get_default_clone_model)
+    speed: float = Field(default=1.0, ge=0.4, le=2.5)
+    pitch: float = Field(default=0.0, ge=-12.0, le=12.0)
+    gain_db: float = Field(default=0.0, ge=-24.0, le=24.0)
+    tone: str = "Natural (Flat)"
+
 
 
 # --- Endpoints ---
@@ -76,6 +96,10 @@ def generate_preset(req: PresetRequest):
             instruct=req.instruct,
             temperature=req.temperature,
             model_name=req.model,
+            speed=req.speed,
+            pitch=req.pitch,
+            gain_db=req.gain_db,
+            tone=req.tone,
         )
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
@@ -97,6 +121,10 @@ def generate_design(req: DesignRequest):
             instruct=req.instruct,
             language=req.language,
             temperature=req.temperature,
+            speed=req.speed,
+            pitch=req.pitch,
+            gain_db=req.gain_db,
+            tone=req.tone,
         )
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
@@ -118,6 +146,10 @@ def generate_clone(req: CloneRequest):
             saved_voice=req.voice,
             temperature=req.temperature,
             model_name=req.model,
+            speed=req.speed,
+            pitch=req.pitch,
+            gain_db=req.gain_db,
+            tone=req.tone,
         )
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
