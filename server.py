@@ -19,6 +19,7 @@ from tts import (
     generate_preset_audio,
     generate_design_audio,
     generate_clone_audio,
+    is_model_downloaded,
 )
 
 app = FastAPI(title="Qwen3-TTS API", version="1.0.0")
