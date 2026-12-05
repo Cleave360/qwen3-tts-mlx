@@ -3,7 +3,7 @@
 import argparse
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 import uvicorn
 
@@ -19,6 +19,7 @@ from tts import (
     generate_preset_audio,
     generate_design_audio,
     generate_clone_audio,
+    stream_preset_pcm,
     is_model_downloaded,
 )
 
@@ -86,6 +87,40 @@ def list_voices():
 @app.get("/v1/models")
 def list_models():
     return {"models": get_model_status()}
+
+
+class StreamPresetRequest(BaseModel):
+    text: str
+    voice: str = "Aiden"
+    language: str = "Auto"
+    instruct: str = ""
+    temperature: float = Field(default=0.8, ge=0.0, le=2.0)
+    model: str = "0.6B-CustomVoice-8bit"
+    streaming_interval: float = Field(default=1.0, ge=0.2, le=4.0)
+
+
+@app.post("/v1/tts/stream")
+def stream_preset(req: StreamPresetRequest):
+    """Stream raw 24kHz 16-bit mono PCM bytes in real time."""
+    if not req.text.strip():
+        raise HTTPException(status_code=422, detail="Text must not be empty")
+    return StreamingResponse(
+        stream_preset_pcm(
+            text=req.text,
+            voice=req.voice,
+            language=req.language,
+            instruct=req.instruct,
+            temperature=req.temperature,
+            model_name=req.model,
+            streaming_interval=req.streaming_interval,
+        ),
+        media_type="application/octet-stream",
+        headers={
+            "X-Sample-Rate": "24000",
+            "X-Channels": "1",
+            "X-Sample-Width": "2",
+        },
+    )
 
 
 @app.post("/v1/tts/generate")

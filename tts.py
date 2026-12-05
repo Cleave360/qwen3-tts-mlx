@@ -35,12 +35,16 @@ VOICES = [
 
 ALL_MODELS = {
     "1.7B-CustomVoice": "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16",
+    "0.6B-CustomVoice-8bit": "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit",
     "1.7B-VoiceDesign": "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16",
     "1.7B-Base": "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-bf16",
     "0.6B-Base": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16",
 }
 
-PRESET_MODELS = {"1.7B-CustomVoice": ALL_MODELS["1.7B-CustomVoice"]}
+PRESET_MODELS = {
+    "1.7B-CustomVoice": ALL_MODELS["1.7B-CustomVoice"],
+    "0.6B-CustomVoice-8bit": ALL_MODELS["0.6B-CustomVoice-8bit"],
+}
 DESIGN_MODELS = {"1.7B-VoiceDesign": ALL_MODELS["1.7B-VoiceDesign"]}
 CLONE_MODELS = {k: v for k, v in ALL_MODELS.items() if "Base" in k}
 
@@ -252,6 +256,50 @@ def generate_preset_audio(
     audio = apply_audio_dsp(audio, sr=24000, speed=speed, pitch=pitch, gain_db=gain_db, tone=tone)
     metadata = save_generation(audio, voice_name, temp, instruct.strip(), speed=speed, pitch=pitch, gain_db=gain_db, tone=tone)
     return audio, metadata
+
+
+_infer_lock = threading.Lock()
+
+
+def stream_preset_pcm(
+    text: str,
+    voice: str = "Aiden",
+    language: str = "Auto",
+    instruct: str = "",
+    temperature: float = 0.8,
+    model_name: str = "1.7B-CustomVoice",
+    streaming_interval: float = 0.5,
+):
+    """Stream raw 24kHz 16-bit mono PCM chunks while Qwen3-TTS generates."""
+    if not text.strip():
+        raise ValueError("Please enter text to synthesize")
+
+    model_path = PRESET_MODELS.get(model_name)
+    if not model_path:
+        raise ValueError(f"Unknown preset model: {model_name}")
+    if not is_model_downloaded(model_path):
+        raise RuntimeError(f"Model not downloaded: '{model_name}'")
+
+    temp = validate_temperature(temperature)
+    model = get_model(model_path)
+    voice_name = voice.split(" (")[0]
+    lang_code = language.lower() if language else "auto"
+
+    with _infer_lock:
+        for result in model.generate(
+            text=text,
+            voice=voice_name,
+            lang_code=lang_code,
+            instruct=instruct.strip() or None,
+            temperature=temp,
+            stream=True,
+            streaming_interval=float(streaming_interval),
+        ):
+            audio_f32 = np.array(result.audio, dtype=np.float32).flatten()
+            if audio_f32.size == 0:
+                continue
+            audio_i16 = np.clip(audio_f32 * 32767.0, -32768, 32767).astype(np.int16)
+            yield audio_i16.tobytes()
 
 
 def generate_design_audio(
