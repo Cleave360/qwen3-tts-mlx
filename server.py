@@ -201,7 +201,7 @@ def generate_clone(req: CloneRequest):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Qwen3-TTS API server")
-    parser.add_argument("--host", default="0.0.0.0", help="Bind host (default: 0.0.0.0)")
+    parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8000, help="Bind port (default: 8000)")
     args = parser.parse_args()
 
