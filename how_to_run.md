@@ -9,7 +9,8 @@ A sovereign, native neural text-to-speech studio and persistent daemon running l
 | Component | Endpoint / Command | Default Port | Description |
 | :--- | :--- | :--- | :--- |
 | **Gradio Web Studio UI** | `uv run python app.py` (in `qwen3-tts-mlx/`) | `http://127.0.0.1:7860` | Full hardware rack UI with DSP, voice cloning, auditions & Whisper STT |
-| **Background Daemon** | Managed by macOS `launchd` | `http://127.0.0.1:2000` | Auto-restarting local REST API server |
+| **Background Daemon** | Managed by macOS `launchd` (`com.qwen3tts.server`) | `http://127.0.0.1:2000` | Auto-restarting Unified Local Voice Gateway (Kokoro-82M + Qwen3-TTS) |
+| **System-Wide `speak` CLI** | `speak "Hello"` / `pbpaste \| speak -v priyanka` | Connects to `:2000` | Calls `POST /v1/audio/speech` from any terminal, repo, or macOS Shortcut |
 | **CLI & Python Client** | `python tts_client.py "Hello Geoff" --voice Priyanka_HD --clone` | Connects to `:2000` | Terminal CLI & programmatic Python client |
 
 ---
@@ -66,9 +67,9 @@ Open **`http://127.0.0.1:7860`** in your browser.
 
 ---
 
-## 2. Managing the Background Daemon (Port 2000)
+## 2. Managing the Background Daemon & Unified Voice Gateway (Port 2000)
 
-The REST API server runs continuously in the background on **port 2000** (`0.0.0.0:2000`) and restarts automatically on system boot via macOS `launchd`.
+The REST API & Unified Local Voice Gateway runs continuously in the background on **loopback port 2000** (`127.0.0.1:2000`) and restarts automatically on system boot via macOS `launchd`. It serves both **ultra-fast Kokoro-82M (~51× real-time)** and your **Qwen3-TTS saved/preset voices** behind a single OpenAI-compatible endpoint (`POST /v1/audio/speech`).
 
 ### LaunchAgent Management Commands
 
@@ -90,7 +91,7 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.qwen3tts.server.plis
 If you ever want to run the server in the foreground for debugging:
 ```bash
 cd /Users/geofflundholm/Documents/Voice_to_text/qwen3-tts-mlx
-uv run python server.py --host 0.0.0.0 --port 2000
+uv run python server.py --host 127.0.0.1 --port 2000
 ```
 
 ### REST API Endpoints
@@ -105,6 +106,32 @@ uv run python server.py --host 0.0.0.0 --port 2000
   curl http://127.0.0.1:2000/v1/voices
   # Returns preset models and all enrolled saved custom voices
   ```
+- **Unified OpenAI-Compatible Speech Gateway (`POST /v1/audio/speech`)** *(Recommended for all repos, ARPX, `research-indexer`, `mlx-live-assistant`, and third-party apps)*:
+  ```bash
+  # Ultra-fast Kokoro-82M (~51x real-time)
+  curl -sS -X POST http://127.0.0.1:2000/v1/audio/speech \
+    -H "Content-Type: application/json" \
+    -d '{"model":"tts-1","voice":"kokoro_george","input":"Hello from the unified local voice gateway.","response_format":"wav","speed":1.0}' \
+    --output kokoro_out.wav
+
+  # Saved Qwen3-TTS voice clone (or OpenAI aliases: alloy, echo, fable, onyx, nova, shimmer)
+  curl -sS -X POST http://127.0.0.1:2000/v1/audio/speech \
+    -H "Content-Type: application/json" \
+    -d '{"model":"tts-1","voice":"priyanka","input":"Hello from Priyanka via the unified gateway."}' \
+    --output priyanka_out.wav
+  ```
+- **System-Wide `speak` CLI (`~/.local/bin/speak`)**:
+  ```bash
+  speak "Hello from anywhere on macOS"
+  speak -v priyanka "Read this in Priyanka's voice"
+  speak -v kokoro_emma -s 1.1 "Faster narration"
+  pbpaste | speak                      # Speak clipboard contents
+  speak -v kokoro_george -o out.wav "Save to file without playing"
+  ```
+  > **macOS Hotkey Tip**: Create a macOS Shortcut / Quick Action (`Receive Text` → `Run Shell Script` running `~/.local/bin/speak`) and assign a keyboard shortcut in **System Settings → Keyboard → Services** to read highlighted text in any app.
+- **Custom Voice Registry (`voices.toml` & Hot-Reload Override)**:
+  - Default mappings live in `qwen3-tts-mlx/voices.toml`.
+  - To add or override voices without editing this repo, create **`~/.config/kindred/voices.toml`** (hot-reloaded on every request — zero restarts needed).
 - **Synthesize Speech (Preset)**:
   ```bash
   curl -X POST http://127.0.0.1:2000/v1/tts/preset \
