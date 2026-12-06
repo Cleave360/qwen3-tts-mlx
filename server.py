@@ -1,13 +1,20 @@
 """FastAPI server for programmatic Qwen3-TTS access."""
 
 import argparse
+import hmac
+import os
+from urllib.parse import urlparse
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 import uvicorn
 
 from gateway import list_gateway_voices, synthesize_speech
+
+TTS_API_TOKEN = os.getenv("TTS_API_TOKEN", "").strip()
+MAX_TTS_CHARS = int(os.getenv("MAX_TTS_CHARS", "5000"))
+ALLOWED_LOCAL_ORIGINS = {"127.0.0.1", "localhost", "::1"}
 
 from tts import (
     VOICES,
@@ -28,10 +35,32 @@ from tts import (
 app = FastAPI(title="Qwen3-TTS API", version="1.0.0")
 
 
+@app.middleware("http")
+async def _security_guard(request: Request, call_next):
+    # 1. Block cross-origin browser requests on all mutating endpoints
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        origin = request.headers.get("origin", "").strip()
+        if origin:
+            host = (urlparse(origin).hostname or "").lower()
+            if host not in ALLOWED_LOCAL_ORIGINS:
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": f"Blocked cross-origin request from {origin}"},
+                )
+
+    # 2. Optional Bearer token enforcement (for kindred-vault / multi-service auth)
+    if TTS_API_TOKEN and request.url.path != "/v1/health":
+        provided = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+        if not provided or not hmac.compare_digest(provided, TTS_API_TOKEN):
+            return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
+
+    return await call_next(request)
+
+
 # --- Request models ---
 
 class PresetRequest(BaseModel):
-    text: str
+    text: str = Field(..., min_length=1, max_length=MAX_TTS_CHARS)
     voice: str = VOICES[0]
     instruct: str = ""
     temperature: float = Field(default=1.0, ge=0.0, le=2.0)
@@ -43,7 +72,7 @@ class PresetRequest(BaseModel):
 
 
 class DesignRequest(BaseModel):
-    text: str
+    text: str = Field(..., min_length=1, max_length=MAX_TTS_CHARS)
     instruct: str
     language: str = "Auto"
     temperature: float = Field(default=0.9, ge=0.0, le=2.0)
@@ -61,7 +90,7 @@ def get_default_clone_model() -> str:
 
 
 class CloneRequest(BaseModel):
-    text: str
+    text: str = Field(..., min_length=1, max_length=MAX_TTS_CHARS)
     voice: str
     temperature: float = Field(default=1.0, ge=0.0, le=2.0)
     model: str = Field(default_factory=get_default_clone_model)
@@ -95,7 +124,7 @@ def list_voices():
 
 class OpenAISpeechRequest(BaseModel):
     model: str = "tts-1"
-    input: str
+    input: str = Field(..., min_length=1, max_length=MAX_TTS_CHARS)
     voice: str = "kokoro_george"
     response_format: str = "wav"
     speed: float = Field(default=1.0, ge=0.4, le=2.5)
