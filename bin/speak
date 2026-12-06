@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Date: 2026-12-06 | Author: Antigravity (Gemini 4 Neon)
+# System-wide CLI wrapper for the local Unified Voice Gateway (http://127.0.0.1:2000/v1/audio/speech)
+# Usage:
+#   speak "Hello from anywhere on macOS"
+#   speak -v priyanka "Read this in Priyanka's voice"
+#   pbpaste | speak -v kokoro_emma
+
+set -euo pipefail
+
+VOICE="${SPEAK_VOICE:-kokoro_george}"
+SPEED="${SPEAK_SPEED:-1.0}"
+URL="${SPEAK_URL:-http://127.0.0.1:2000/v1/audio/speech}"
+OUT_FILE=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -v|--voice) VOICE="$2"; shift 2 ;;
+    -s|--speed) SPEED="$2"; shift 2 ;;
+    -o|--out)   OUT_FILE="$2"; shift 2 ;;
+    -h|--help)
+      echo "Usage: speak [-v voice] [-s speed] [-o out.wav] [text...]"
+      echo "       pbpaste | speak [-v voice]"
+      exit 0
+      ;;
+    --) shift; break ;;
+    -*) echo "Unknown flag: $1" >&2; exit 2 ;;
+    *) break ;;
+  esac
+done
+
+if [[ $# -gt 0 ]]; then
+  TEXT="$*"
+elif [[ ! -t 0 ]]; then
+  TEXT="$(cat)"
+else
+  echo "Usage: speak [-v voice] \"text\"  or  pbpaste | speak" >&2
+  exit 1
+fi
+
+TMP_WAV="${OUT_FILE:-$(mktemp /tmp/kindred_speak_XXXXXX.wav)}"
+if [[ -z "$OUT_FILE" ]]; then
+  trap 'rm -f "$TMP_WAV"' EXIT
+fi
+
+PAYLOAD="$(python3 -c 'import json,sys; print(json.dumps({"model":"tts-1","voice":sys.argv[1],"speed":float(sys.argv[2]),"response_format":"wav","input":sys.argv[3]}))' "$VOICE" "$SPEED" "$TEXT")"
+
+HTTP_CODE="$(curl -sS -w "%{http_code}" -X POST "$URL" \
+  -H "Content-Type: application/json" \
+  -d "$PAYLOAD" \
+  -o "$TMP_WAV")"
+
+if [[ "$HTTP_CODE" != "200" ]]; then
+  echo "speak: TTS gateway returned HTTP $HTTP_CODE:" >&2
+  cat "$TMP_WAV" >&2
+  echo >&2
+  exit 1
+fi
+
+if [[ -z "$OUT_FILE" ]]; then
+  afplay "$TMP_WAV"
+fi

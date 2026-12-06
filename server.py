@@ -3,9 +3,11 @@
 import argparse
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 import uvicorn
+
+from gateway import list_gateway_voices, synthesize_speech
 
 from tts import (
     VOICES,
@@ -81,7 +83,42 @@ def health():
 def list_voices():
     preset = [v.split(" (")[0] for v in VOICES]
     saved = list(load_saved_voices().keys())
-    return {"preset": preset, "saved": saved}
+    gw = list_gateway_voices()
+    return {
+        "preset": preset,
+        "saved": saved,
+        "kokoro": gw["kokoro"],
+        "default_voice": gw["default_voice"],
+        "registry": gw["registry"],
+    }
+
+
+class OpenAISpeechRequest(BaseModel):
+    model: str = "tts-1"
+    input: str
+    voice: str = "kokoro_george"
+    response_format: str = "wav"
+    speed: float = Field(default=1.0, ge=0.4, le=2.5)
+    instruct: str = ""
+
+
+@app.post("/v1/audio/speech")
+def openai_audio_speech(req: OpenAISpeechRequest):
+    """OpenAI-compatible unified local TTS gateway (Kokoro-82M + Qwen3-TTS via voices.toml)."""
+    try:
+        audio_bytes, media_type = synthesize_speech(
+            text=req.input,
+            voice=req.voice,
+            speed=req.speed,
+            response_format=req.response_format,
+            model=req.model,
+            instruct=req.instruct,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    return Response(content=audio_bytes, media_type=media_type)
 
 
 @app.get("/v1/models")

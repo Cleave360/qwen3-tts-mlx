@@ -1,0 +1,104 @@
+# Date: 2026-12-06 | Author: Antigravity (Gemini 4 Neon)
+# Unified Local Voice Gateway Registry (port 2000)
+# Override or extend without editing this repo by creating: ~/.config/kindred/voices.toml
+
+[defaults]
+voice = "kokoro_george"
+kokoro_model = "mlx-community/Kokoro-82M-bf16"
+qwen3_clone_model = "1.7B-Base"
+qwen3_preset_model = "0.6B-CustomVoice-8bit"
+
+# --- Ultra-Fast Kokoro-82M Voices (~51x real-time on Apple Silicon) ---
+[voices.kokoro_george]
+backend = "kokoro"
+kokoro_voice = "bm_george"
+lang_code = "b"
+description = "Ultra-fast UK Male (Kokoro-82M)"
+
+[voices.kokoro_emma]
+backend = "kokoro"
+kokoro_voice = "bf_emma"
+lang_code = "b"
+description = "Ultra-fast UK Female (Kokoro-82M)"
+
+[voices.kokoro_heart]
+backend = "kokoro"
+kokoro_voice = "af_heart"
+lang_code = "a"
+description = "Ultra-fast US Female (Kokoro-82M)"
+
+[voices.kokoro_michael]
+backend = "kokoro"
+kokoro_voice = "am_michael"
+lang_code = "a"
+description = "Ultra-fast US Male (Kokoro-82M)"
+
+# --- Saved Custom Cloned Voices (Qwen3-TTS) ---
+[voices.priyanka]
+backend = "qwen3_clone"
+saved_voice = "Priyanka"
+description = "Saved Qwen3-TTS clone: Priyanka"
+
+[voices.priyanka_hd]
+backend = "qwen3_clone"
+saved_voice = "Priyanka_HD"
+description = "Saved Qwen3-TTS clone: Priyanka_HD"
+
+[voices.katharine]
+backend = "qwen3_clone"
+saved_voice = "Katharine"
+description = "Saved Qwen3-TTS clone: Katharine"
+
+[voices.visionary]
+backend = "qwen3_clone"
+saved_voice = "Antigravity_Visionary"
+description = "Saved Qwen3-TTS clone: Antigravity_Visionary"
+
+[voices.maverick]
+backend = "qwen3_clone"
+saved_voice = "Antigravity_Maverick"
+description = "Saved Qwen3-TTS clone: Antigravity_Maverick"
+
+[voices.sophisticate]
+backend = "qwen3_clone"
+saved_voice = "Antigravity_Sophisticate"
+description = "Saved Qwen3-TTS clone: Antigravity_Sophisticate"
+
+[voices.cinematic]
+backend = "qwen3_clone"
+saved_voice = "Antigravity_Cinematic"
+description = "Saved Qwen3-TTS clone: Antigravity_Cinematic"
+
+[voices.antigravity]
+backend = "qwen3_clone"
+saved_voice = "Antigravity"
+description = "Saved Qwen3-TTS clone: Antigravity"
+
+# --- OpenAI TTS Standard Voice Aliases (drop-in for any OpenAI client) ---
+[voices.alloy]
+backend = "kokoro"
+kokoro_voice = "af_heart"
+lang_code = "a"
+
+[voices.echo]
+backend = "kokoro"
+kokoro_voice = "bm_george"
+lang_code = "b"
+
+[voices.fable]
+backend = "kokoro"
+kokoro_voice = "bf_emma"
+lang_code = "b"
+
+[voices.onyx]
+backend = "kokoro"
+kokoro_voice = "am_michael"
+lang_code = "a"
+
+[voices.nova]
+backend = "qwen3_clone"
+saved_voice = "Priyanka_HD"
+
+[voices.shimmer]
+backend = "qwen3_clone"
+saved_voice = "Katharine"
